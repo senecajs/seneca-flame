@@ -1,3 +1,6 @@
+import { describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+
 import { mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -5,6 +8,16 @@ import { join } from 'path'
 import Flame from '../src/flame'
 
 const Seneca = require('seneca')
+
+// What jest's toContain checked on a string: text is a string that
+// includes part.
+function assertIncludes(text: any, part: string) {
+  assert.equal(typeof text, 'string')
+  assert.ok(
+    text.includes(part),
+    JSON.stringify(text) + ' does not include ' + JSON.stringify(part)
+  )
+}
 
 function sleep(time: number) {
   return new Promise((resolve) => {
@@ -18,13 +31,13 @@ describe('flame', () => {
   test('happy', async () => {
     const seneca = Seneca({ legacy: false }).test().use(Flame)
     await seneca.ready()
-    expect(await seneca.post('sys:flame,cmd:capture_status')).toEqual({
+    assert.deepEqual(await seneca.post('sys:flame,cmd:capture_status'), {
       status: false,
     })
     await seneca.close()
   })
 
-  test('collects-data', async () => {
+  test('collects-data', { timeout: 10000 }, async () => {
     const seneca = Seneca({ legacy: false })
       .test()
       .use(Flame, { capture: true })
@@ -40,19 +53,19 @@ describe('flame', () => {
 
     const flameChart = await seneca.post('sys:flame,cmd:get')
     const { children } = flameChart
-    expect(children).toBeInstanceOf(Array)
-    expect(children).toHaveLength(1)
+    assert.ok(children instanceof Array)
+    assert.equal(children.length, 1)
 
     const rootPlugin = flameChart.children.find((c: any) => c.name === 'root$')
-    expect(rootPlugin).toBeDefined()
-    expect(rootPlugin.children).toHaveLength(1)
-    expect(rootPlugin.children[0].name).toContain('a:1')
+    assert.notEqual(rootPlugin, undefined)
+    assert.equal(rootPlugin.children.length, 1)
+    assertIncludes(rootPlugin.children[0].name, 'a:1')
 
     // An unchanged graph is not sent again.
-    expect(await seneca.post('sys:flame,cmd:get,cached:true')).toEqual(
+    assert.deepEqual(await seneca.post('sys:flame,cmd:get,cached:true'),
       flameChart
     )
-    expect(await seneca.post('sys:flame,cmd:get,cached:true')).toEqual({
+    assert.deepEqual(await seneca.post('sys:flame,cmd:get,cached:true'), {
       data: false,
     })
 
@@ -65,13 +78,13 @@ describe('flame', () => {
     const { success, data } = await seneca.post(
       `sys:flame,cmd:get_frame,id:${id}`
     )
-    expect(success).toBe(true)
-    expect(data).not.toBeNull()
+    assert.equal(success, true)
+    assert.notEqual(data, null)
 
-    expect(data.children).toHaveLength(1)
+    assert.equal(data.children.length, 1)
 
     await seneca.close()
-  }, 10000)
+  })
 
   // @seneca/debug starts and stops capture with sys:flame,capture:<bool>.
   test('capture', async () => {
@@ -85,32 +98,32 @@ describe('flame', () => {
 
     await seneca.post('a:1,x:1')
     await sleep(200)
-    expect((await seneca.post('sys:flame,cmd:get')).children).toEqual([])
+    assert.deepEqual((await seneca.post('sys:flame,cmd:get')).children, [])
 
-    expect(await seneca.post('sys:flame,capture:true')).toEqual({
+    assert.deepEqual(await seneca.post('sys:flame,capture:true'), {
       capture: true,
     })
-    expect(await seneca.post('sys:flame,cmd:capture_status')).toEqual({
+    assert.deepEqual(await seneca.post('sys:flame,cmd:capture_status'), {
       status: true,
     })
 
     await seneca.post('a:1,x:2')
     await sleep(200)
     const graph = await seneca.post('sys:flame,cmd:get')
-    expect(graph.children.map((c: any) => c.name)).toEqual(['root$'])
+    assert.deepEqual(graph.children.map((c: any) => c.name), ['root$'])
 
-    expect(await seneca.post('sys:flame,capture:false')).toEqual({
+    assert.deepEqual(await seneca.post('sys:flame,capture:false'), {
       capture: false,
     })
-    expect(await seneca.post('sys:flame,cmd:capture_status')).toEqual({
+    assert.deepEqual(await seneca.post('sys:flame,cmd:capture_status'), {
       status: false,
     })
 
     // The close action that stops capture is the plugin's, and it passes
     // the close on to the other close actions.
-    expect(seneca.find('sys:seneca,cmd:close').plugin_name).toEqual('flame')
+    assert.equal(seneca.find('sys:seneca,cmd:close').plugin_name, 'flame')
     await seneca.close()
-    expect(seneca.flags.closed).toEqual(true)
+    assert.equal(seneca.flags.closed, true)
   })
 
   // A message that matches no action has no plugin metadata.
@@ -121,10 +134,10 @@ describe('flame', () => {
       .use(Flame, { capture: true })
     await seneca.ready()
 
-    await expect(seneca.post('not:found')).rejects.toMatchObject({
+    await assert.rejects(seneca.post('not:found'), {
       code: 'act_not_found',
     })
-    expect(await seneca.post('sys:flame,cmd:capture_status')).toEqual({
+    assert.deepEqual(await seneca.post('sys:flame,cmd:capture_status'), {
       status: true,
     })
 
@@ -144,30 +157,34 @@ describe('flame', () => {
 
     await seneca.post('a:1,x:1')
     await sleep(200)
-    expect(
+    assert.equal(
       (await seneca.post('sys:flame,cmd:get_frame', { id })).data.children
-    ).toHaveLength(1)
+        .length,
+      1
+    )
 
     // A paused frame records nothing.
-    expect(
-      await seneca.post('sys:flame,cmd:toggle_frame', { id, state: 'off' })
-    ).toEqual({ success: true })
+    assert.deepEqual(
+      await seneca.post('sys:flame,cmd:toggle_frame', { id, state: 'off' }),
+      { success: true }
+    )
     await seneca.post('a:1,x:2')
     await sleep(200)
     const paused = await seneca.post('sys:flame,cmd:get_frame', { id })
-    expect(paused.data.children[0].children[0]._inner.count).toEqual(1)
+    assert.equal(paused.data.children[0].children[0]._inner.count, 1)
 
-    expect(
-      await seneca.post('sys:flame,cmd:toggle_frame', { id, state: 'on' })
-    ).toEqual({ success: true })
+    assert.deepEqual(
+      await seneca.post('sys:flame,cmd:toggle_frame', { id, state: 'on' }),
+      { success: true }
+    )
     await seneca.post('a:1,x:3')
     await sleep(200)
     const resumed = await seneca.post('sys:flame,cmd:get_frame', { id })
-    expect(resumed.data.children[0].children[0]._inner.count).toEqual(2)
+    assert.equal(resumed.data.children[0].children[0]._inner.count, 2)
 
     const destroyed = await seneca.post('sys:flame,cmd:destroy_flame', { id })
-    expect(destroyed.success).toEqual(true)
-    expect(destroyed.data.children).toHaveLength(1)
+    assert.equal(destroyed.success, true)
+    assert.equal(destroyed.data.children.length, 1)
 
     for (const msg of [
       'sys:flame,cmd:toggle_frame',
@@ -177,7 +194,7 @@ describe('flame', () => {
       'sys:flame,cmd:destroy_flame',
       'sys:flame,cmd:destroy_flame,id:x',
     ]) {
-      expect((await seneca.post(msg)).success).toEqual(false)
+      assert.equal((await seneca.post(msg)).success, false)
     }
 
     await seneca.close()
@@ -188,10 +205,10 @@ describe('flame', () => {
     await seneca.ready()
 
     // Without a valid format the action replies once.
-    expect(await seneca.post('sys:flame,cmd:snapshot')).toEqual({
+    assert.deepEqual(await seneca.post('sys:flame,cmd:snapshot'), {
       message: 'No format found.',
     })
-    expect(await seneca.post('sys:flame,cmd:snapshot,format:pdf')).toEqual({
+    assert.deepEqual(await seneca.post('sys:flame,cmd:snapshot,format:pdf'), {
       message: 'No format found.',
     })
 
@@ -202,16 +219,16 @@ describe('flame', () => {
       process.chdir(dir)
 
       const json = await seneca.post('sys:flame,cmd:snapshot,format:json')
-      expect(json.filename).toMatch(/-snapshot\.json$/)
-      expect(JSON.parse(readFileSync(json.filename, 'utf8')).name).toEqual(
+      assert.match(json.filename, /-snapshot\.json$/)
+      assert.equal(JSON.parse(readFileSync(json.filename, 'utf8')).name,
         'root'
       )
 
       const html = await seneca.post('sys:flame,cmd:snapshot,format:html')
-      expect(html.filename).toMatch(/index\.html$/)
+      assert.match(html.filename, /index\.html$/)
       const text = readFileSync(html.filename, 'utf8')
-      expect(text).not.toContain('$JSON_FILE')
-      expect(text).toContain('-snapshot.json')
+      assert.ok(!text.includes('$JSON_FILE'))
+      assert.ok(text.includes('-snapshot.json'))
     } finally {
       process.chdir(cwd)
       rmSync(dir, { recursive: true, force: true })

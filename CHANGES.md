@@ -26,3 +26,17 @@ history.
   TypeScript 4.7 on Node.js 24.
 * `repository`, `homepage`, `description` and `keywords` describe this
   package; they were copied from `@seneca/gateway`.
+* Tests run on the Node.js test runner (`node:test`) with
+  `node:assert/strict` instead of jest 28. The tests stay in TypeScript:
+  `npm test` compiles them with `src/` into `dist-test/` (`tsc -p test`,
+  ignored by git), copies the snapshot HTML template next to the compiled
+  `Snapshot` module, as `npm run build` does for `dist/`, and runs them. The
+  compile includes only the test files of `test/`, since the express
+  examples there do not compile. The 6 tests are the same. `toEqual` and
+  `toBe` are `equal` or `deepEqual`, `toHaveLength` compares `length`,
+  `toContain` and `toMatch` on strings are `includes` and `match`,
+  `.rejects.toMatchObject` is `assert.rejects` with the error `code`, and
+  the jest timeout is a `timeout` option. `npm test` prints a coverage
+  report of `src/`, as jest did, with no threshold. jest, `@types/jest`,
+  esbuild, esbuild-jest, `jest.config.js` and the `test-watch` script are
+  removed. The repository has an `.nvmrc` that selects Node.js 24.
